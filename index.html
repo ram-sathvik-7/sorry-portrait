@@ -3,33 +3,45 @@
 
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#060305">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>Sorry portrait</title>
   <style>
     html,
     body {
       margin: 0;
       height: 100%;
+      min-height: 100dvh;
       background: #060305;
       color: #ffe6ea;
       font-family: system-ui, sans-serif;
       overflow: hidden;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
     }
 
     #stage {
       display: block;
       margin: 0 auto;
       cursor: crosshair;
+      max-width: 100vw;
+      height: auto;
+      touch-action: none;
     }
 
     #ui {
       position: fixed;
-      left: 12px;
-      top: 12px;
+      left: max(12px, env(safe-area-inset-left));
+      top: max(12px, env(safe-area-inset-top));
       display: flex;
+      flex-wrap: wrap;
       gap: 8px;
       align-items: center;
       z-index: 2;
+      max-width: calc(100vw - 24px);
     }
 
     button,
@@ -41,16 +53,21 @@
       padding: 7px 12px;
       font-size: 13px;
       cursor: pointer;
+      min-height: 44px;
+      display: inline-flex;
+      align-items: center;
     }
 
     #hint {
       position: fixed;
-      left: 0;
-      right: 0;
+      left: 16px;
+      right: 16px;
       top: 45%;
       text-align: center;
       opacity: .7;
       pointer-events: none;
+      font-size: clamp(14px, 3.8vw, 18px);
+      line-height: 1.45;
     }
 
     #msg-bar {
@@ -59,7 +76,7 @@
       right: 0;
       bottom: 0;
       z-index: 4;
-      padding: 18px 16px 22px;
+      padding: 14px 16px max(22px, env(safe-area-inset-bottom));
       text-align: center;
       pointer-events: none;
       background: linear-gradient(180deg, transparent 0%, rgba(6, 3, 5, .92) 28%, rgba(6, 3, 5, .97) 100%);
@@ -109,6 +126,22 @@
       34%,
       100% {
         transform: scale(1);
+      }
+    }
+
+    @media (max-width: 600px) {
+      #forgive {
+        font-size: clamp(26px, 7.5vw, 40px);
+      }
+
+      #ui {
+        gap: 6px;
+      }
+
+      button,
+      label.btn {
+        font-size: 12px;
+        padding: 8px 10px;
       }
     }
   </style>
@@ -173,7 +206,8 @@
 
     const FONT_PX = 6;
     const LINE = 8;
-    const HOVER = 78;
+    const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches;
+    const HOVER = IS_TOUCH ? 100 : 78;
     const LUM_LO = 0.06;
     const LUM_HI = 0.94;
     const POP_DELAY_MIN_MS = 2800;
@@ -185,7 +219,7 @@
     const cv = document.getElementById('stage'), ctx = cv.getContext('2d');
     const src = document.createElement('canvas'), sx = src.getContext('2d', { willReadFrequently: true });
     let words = [], pixels = null, W = 0, H = 0, mouse = { x: -999, y: -999 };
-    let pops = [], nextPopAt = 0;
+    let pops = [], nextPopAt = 0, portraitImg = null, resizeTimer = 0;
 
     function scheduleNextPop(from = performance.now()) {
       nextPopAt = from + POP_DELAY_MIN_MS + Math.random() * (POP_DELAY_MAX_MS - POP_DELAY_MIN_MS);
@@ -241,13 +275,38 @@
       spawnPopAt(x, y);
     }
 
+    function uiReservePx() {
+      return window.innerWidth < 600 ? 168 : 130;
+    }
+
+    function pointerFromClient(clientX, clientY) {
+      const r = cv.getBoundingClientRect();
+      if (r.width < 1 || r.height < 1) return { x: -999, y: -999 };
+      const x = (clientX - r.left) * (W / r.width);
+      const y = (clientY - r.top) * (H / r.height);
+      return { x, y };
+    }
+
+    function setPointer(clientX, clientY) {
+      const p = pointerFromClient(clientX, clientY);
+      mouse.x = p.x;
+      mouse.y = p.y;
+    }
+
     function layout(img) {
-      const maxW = Math.min(window.innerWidth - 24, 1280);
-      const maxH = Math.min(window.innerHeight - 130, 900);
+      portraitImg = img;
+      const maxW = Math.min(window.innerWidth - 16, 1280);
+      const maxH = Math.min(window.innerHeight - uiReservePx(), 920);
       const scale = Math.min(maxW / img.width, maxH / img.height, 2);
       W = Math.max(320, Math.round(img.width * scale));
       H = Math.max(240, Math.round(img.height * scale));
-      cv.width = W; cv.height = H; src.width = W; src.height = H;
+      cv.width = W;
+      cv.height = H;
+      cv.style.width = '100%';
+      cv.style.maxWidth = W + 'px';
+      cv.style.height = 'auto';
+      src.width = W;
+      src.height = H;
       sx.drawImage(img, 0, 0, W, H); pixels = sx.getImageData(0, 0, W, H).data;
       ctx.font = `600 ${FONT_PX}px serif`; ctx.textBaseline = 'middle';
       words = [];
@@ -373,12 +432,33 @@
       const f = e.target.files[0]; if (!f) return;
       const img = new Image(); img.onload = () => layout(img); img.src = URL.createObjectURL(f);
     };
-    cv.addEventListener('mousemove', (e) => {
-      const r = cv.getBoundingClientRect();
-      mouse.x = e.clientX - r.left;
-      mouse.y = e.clientY - r.top;
-    });
+    cv.addEventListener('mousemove', (e) => setPointer(e.clientX, e.clientY));
     cv.addEventListener('mouseleave', () => { mouse.x = mouse.y = -999; });
+
+    cv.addEventListener('touchstart', (e) => {
+      if (e.touches.length) {
+        setPointer(e.touches[0].clientX, e.touches[0].clientY);
+        e.preventDefault();
+      }
+    }, { passive: false });
+    cv.addEventListener('touchmove', (e) => {
+      if (e.touches.length) {
+        setPointer(e.touches[0].clientX, e.touches[0].clientY);
+        e.preventDefault();
+      }
+    }, { passive: false });
+    cv.addEventListener('touchend', () => { mouse.x = mouse.y = -999; });
+    cv.addEventListener('touchcancel', () => { mouse.x = mouse.y = -999; });
+
+    window.addEventListener('resize', () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        if (portraitImg) layout(portraitImg);
+      }, 200);
+    });
+    window.addEventListener('orientationchange', () => {
+      setTimeout(() => { if (portraitImg) layout(portraitImg); }, 300);
+    });
     document.getElementById('save').onclick = () => { const a = document.createElement('a'); a.download = 'sorry-portrait.png'; a.href = cv.toDataURL(); a.click(); };
 
     (function init() {
