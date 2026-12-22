@@ -23,23 +23,24 @@
       touch-action: manipulation;
     }
 
+    :root {
+      --frame-top: 56px;
+      --frame-bottom: 96px;
+    }
+
     #frame {
       position: fixed;
       left: 0;
       right: 0;
-      top: 0;
-      width: 100%;
-      height: 100dvh;
-      max-height: 100dvh;
+      top: var(--frame-top);
+      bottom: var(--frame-bottom);
       z-index: 1;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 0;
+      display: grid;
+      place-items: center;
+      padding: 4px 8px;
       box-sizing: border-box;
       pointer-events: none;
       overflow: hidden;
-      min-height: 0;
     }
 
     #stage {
@@ -52,9 +53,6 @@
       max-height: 100%;
       width: auto;
       height: auto;
-      flex: 0 0 auto;
-      min-width: 0;
-      min-height: 0;
     }
 
     #ui {
@@ -115,7 +113,7 @@
 
     #forgive {
       margin: 0;
-      font: italic 700 clamp(34px, 5.5vw, 58px) Georgia, 'Times New Roman', serif;
+      font: italic 700 clamp(22px, 4.5vw + 1.2vh, 58px) Georgia, 'Times New Roman', serif;
       color: #ffffff;
       letter-spacing: 0.02em;
       -webkit-text-stroke: 1px rgba(140, 0, 30, 0.85);
@@ -154,9 +152,9 @@
       }
     }
 
-    @media (max-width: 600px) {
-      #forgive {
-        font-size: clamp(26px, 7.5vw, 40px);
+    @media (max-width: 768px) {
+      #frame {
+        padding: 2px 6px;
       }
 
       #ui {
@@ -231,10 +229,9 @@
       { t: 'କ୍ଷମା କରନ୍ତୁ', lang: 'Odia' }, { t: 'Sorry yaar', lang: 'Hinglish' }
     ];
 
-    const FONT_PX = 6;
-    const LINE = 8;
     const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches;
-    const HOVER = IS_TOUCH ? 100 : 78;
+    const IS_MOBILE = () => window.innerWidth < 768;
+    let fontPx = 6, linePx = 8, hoverR = IS_TOUCH ? 96 : 78, popScale = 1;
     const LUM_LO = 0.06;
     const LUM_HI = 0.94;
     const POP_DELAY_MIN_MS = 2800;
@@ -246,7 +243,7 @@
     const cv = document.getElementById('stage'), ctx = cv.getContext('2d');
     const src = document.createElement('canvas'), sx = src.getContext('2d', { willReadFrequently: true });
     let words = [], pixels = null, W = 0, H = 0, mouse = { x: -999, y: -999 };
-    let pops = [], nextPopAt = 0, portraitImg = null, resizeTimer = 0;
+    let pops = [], nextPopAt = 0, portraitImg = null, resizeTimer = 0, msgShown = false;
 
     function scheduleNextPop(from = performance.now()) {
       nextPopAt = from + POP_DELAY_MIN_MS + Math.random() * (POP_DELAY_MAX_MS - POP_DELAY_MIN_MS);
@@ -289,7 +286,7 @@
         vx: Math.sin(angle) * 0.35,
         vy: -speed,
         life: 1,
-        size: 18 + Math.random() * 10,
+        size: (18 + Math.random() * 10) * popScale,
         wobble: Math.random() * Math.PI * 2
       });
     }
@@ -302,47 +299,58 @@
       spawnPopAt(x, y);
     }
 
-    function syncFramePadding() {
-      const frame = document.getElementById('frame');
+    function syncFrameInsets() {
       const ui = document.getElementById('ui');
       const bar = document.getElementById('msg-bar');
-      const vv = window.visualViewport;
-      const vTop = vv ? vv.offsetTop : 0;
       const uiRect = ui.getBoundingClientRect();
       const barRect = bar.getBoundingClientRect();
-      const viewH = vv ? vv.height : window.innerHeight;
+      const root = document.documentElement;
 
-      const padTop = Math.max(8, Math.ceil(uiRect.bottom - vTop + 6));
-      const padBottom = Math.max(
-        bar.classList.contains('on') ? 72 : 56,
-        Math.ceil(viewH - (barRect.top - vTop) + 6)
-      );
-      const padX = Math.max(8, Math.max(
-        parseFloat(getComputedStyle(document.documentElement).getPropertyValue('env(safe-area-inset-left)')) || 0,
-        8
-      ));
+      const top = Math.max(48, Math.ceil(uiRect.bottom + 4));
+      const bottom = Math.max(msgShown ? 88 : 72, Math.ceil(window.innerHeight - barRect.top + 4));
 
-      frame.style.paddingTop = padTop + 'px';
-      frame.style.paddingBottom = padBottom + 'px';
-      frame.style.paddingLeft = padX + 'px';
-      frame.style.paddingRight = padX + 'px';
+      root.style.setProperty('--frame-top', top + 'px');
+      root.style.setProperty('--frame-bottom', bottom + 'px');
     }
 
     function contentBox() {
-      syncFramePadding();
+      syncFrameInsets();
       const frame = document.getElementById('frame');
+      const r = frame.getBoundingClientRect();
       return {
-        availW: Math.max(200, frame.clientWidth - 4),
-        availH: Math.max(160, frame.clientHeight - 4)
+        availW: Math.max(200, Math.floor(r.width) - 4),
+        availH: Math.max(160, Math.floor(r.height) - 4)
       };
+    }
+
+    function updateTypo() {
+      const mobile = IS_MOBILE();
+      const ref = Math.min(W, H);
+      fontPx = Math.max(5, Math.min(mobile ? 10 : 7, Math.round(ref / (mobile ? 38 : 52))));
+      linePx = Math.max(7, Math.round(fontPx * 1.32));
+      hoverR = mobile ? Math.max(90, W * 0.16) : 78;
+      popScale = mobile ? Math.max(0.95, Math.min(1.45, W / 300)) : 1;
+    }
+
+    function drawSourceImage(img) {
+      const mobile = IS_MOBILE();
+      const portraitScreen = window.innerHeight > window.innerWidth;
+      const landscapePhoto = img.width > img.height * 1.1;
+
+      if (mobile && portraitScreen && landscapePhoto) {
+        const sh = img.height, sw = img.width;
+        const cropH = sh * 0.72;
+        const sy = sh * 0.1;
+        sx.drawImage(img, 0, sy, sw, cropH, 0, 0, W, H);
+      } else {
+        sx.drawImage(img, 0, 0, W, H);
+      }
     }
 
     function applyCanvasCssSize() {
       if (W <= 0 || H <= 0) return;
-      const { availW, availH } = contentBox();
-      const s = Math.min(availW / W, availH / H, 1);
-      cv.style.width = Math.max(1, Math.floor(W * s)) + 'px';
-      cv.style.height = Math.max(1, Math.floor(H * s)) + 'px';
+      cv.style.width = W + 'px';
+      cv.style.height = H + 'px';
     }
 
     function pointerFromClient(clientX, clientY) {
@@ -362,23 +370,38 @@
     function layout(img) {
       portraitImg = img;
       const { availW, availH } = contentBox();
-      const capW = window.innerWidth >= 600 ? Math.min(availW, 1280) : availW;
-      const scale = Math.min(capW / img.width, availH / img.height, 2);
-      W = Math.max(280, Math.round(img.width * scale));
+      const capW = IS_MOBILE() ? availW : Math.min(availW, 1280);
+      const aspect = img.width / img.height;
+      const screenAspect = availW / availH;
+      let scale = Math.min(capW / img.width, availH / img.height, 2);
+      if (IS_MOBILE() && window.innerHeight > window.innerWidth && aspect > 1.1) {
+        scale = Math.min(availW / img.width, availH / (img.height * 0.72), 2.2);
+      }
+      W = Math.max(260, Math.round(img.width * scale));
       H = Math.max(200, Math.round(img.height * scale));
+      if (W > availW || H > availH) {
+        const fix = Math.min(availW / W, availH / H, 1);
+        W = Math.max(1, Math.floor(W * fix));
+        H = Math.max(1, Math.floor(H * fix));
+      }
+
       cv.width = W;
       cv.height = H;
       src.width = W;
       src.height = H;
+      updateTypo();
       applyCanvasCssSize();
-      sx.drawImage(img, 0, 0, W, H); pixels = sx.getImageData(0, 0, W, H).data;
-      ctx.font = `600 ${FONT_PX}px serif`; ctx.textBaseline = 'middle';
+      drawSourceImage(img);
+      pixels = sx.getImageData(0, 0, W, H).data;
+      ctx.font = `600 ${fontPx}px serif`;
+      ctx.textBaseline = 'middle';
       words = [];
       pops = [];
       const rowOff = [];
-      for (let y = LINE / 2; y < H; y += LINE) {
-        const row = Math.floor(y / LINE);
-        rowOff[row] = (row % 2) * 14 + (Math.random() - 0.5) * 6;
+      const rowStep = linePx;
+      for (let y = rowStep / 2; y < H; y += rowStep) {
+        const row = Math.floor(y / rowStep);
+        rowOff[row] = (row % 2) * (fontPx * 2) + (Math.random() - 0.5) * 4;
         let x = -30 + rowOff[row];
         while (x < W + 24) {
           const text = pickFillWord();
@@ -386,19 +409,19 @@
           const cx = Math.min(W - 1, Math.max(0, Math.round(x + w / 2))), cy = Math.round(y);
           const { r, g, b, lum } = sampleCell(cx, cy);
           words.push({ text, x, y, w, r, g, b, lum, seed: Math.random() * 10 });
-          x += Math.max(w + 1, 18);
+          x += Math.max(w + 1, fontPx * 2.6);
         }
       }
       document.getElementById('hint').style.display = 'none';
       scheduleNextPop();
-      const bar = document.getElementById('msg-bar');
-      const forgive = document.getElementById('forgive');
-      setTimeout(() => {
-        bar.classList.add('on');
-        forgive.classList.add('on');
-        if (portraitImg) layout(portraitImg);
-        else applyCanvasCssSize();
-      }, 1200);
+      if (!msgShown) {
+        setTimeout(() => {
+          msgShown = true;
+          document.getElementById('msg-bar').classList.add('on');
+          document.getElementById('forgive').classList.add('on');
+          if (portraitImg) layout(portraitImg);
+        }, 1200);
+      }
     }
 
     function loadPhoto(url) {
@@ -472,12 +495,12 @@
 
       ctx.fillStyle = '#060305';
       ctx.fillRect(0, 0, W, H);
-      ctx.font = `600 ${FONT_PX}px serif`;
+      ctx.font = `600 ${fontPx}px serif`;
       ctx.textBaseline = 'middle';
       ctx.shadowBlur = 0;
       for (const wd of words) {
         const dx = wd.x + wd.w / 2 - mouse.x, dy = wd.y - mouse.y;
-        const near = Math.exp(-(dx * dx + dy * dy) / (HOVER * HOVER));
+        const near = Math.exp(-(dx * dx + dy * dy) / (hoverR * hoverR));
         const grey = Math.round(255 * wd.lum);
         const tr = Math.min(255, wd.r * 0.75 + 95), tg = wd.g * 0.5, tb = wd.b * 0.55;
         const r = Math.round(grey + (tr - grey) * near), g = Math.round(grey + (tg - grey) * near), b = Math.round(grey + (tb - grey) * near);
@@ -516,19 +539,19 @@
     cv.addEventListener('touchend', () => { mouse.x = mouse.y = -999; });
     cv.addEventListener('touchcancel', () => { mouse.x = mouse.y = -999; });
 
-    window.addEventListener('resize', () => {
+    function onViewportChange() {
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => {
-        if (portraitImg) {
-          layout(portraitImg);
-        } else if (W > 0) {
-          applyCanvasCssSize();
-        }
-      }, 200);
-    });
-    window.addEventListener('orientationchange', () => {
-      setTimeout(() => { if (portraitImg) layout(portraitImg); }, 300);
-    });
+        if (portraitImg) layout(portraitImg);
+        else if (W > 0) applyCanvasCssSize();
+      }, 150);
+    }
+    window.addEventListener('resize', onViewportChange);
+    window.addEventListener('orientationchange', () => setTimeout(onViewportChange, 300));
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', onViewportChange);
+      window.visualViewport.addEventListener('scroll', onViewportChange);
+    }
     document.getElementById('save').onclick = () => { const a = document.createElement('a'); a.download = 'sorry-portrait.png'; a.href = cv.toDataURL(); a.click(); };
 
     (function init() {
