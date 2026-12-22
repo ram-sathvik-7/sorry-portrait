@@ -49,10 +49,7 @@
       cursor: crosshair;
       touch-action: none;
       pointer-events: auto;
-      max-width: 100%;
-      max-height: 100%;
-      width: auto;
-      height: auto;
+      /* Size set in JS — do not clamp one axis only (causes stretch on mobile). */
     }
 
     #ui {
@@ -244,6 +241,8 @@
     const src = document.createElement('canvas'), sx = src.getContext('2d', { willReadFrequently: true });
     let words = [], pixels = null, W = 0, H = 0, mouse = { x: -999, y: -999 };
     let pops = [], nextPopAt = 0, portraitImg = null, resizeTimer = 0, msgShown = false;
+    let cropRect = null;
+    let displayScale = 1;
 
     function scheduleNextPop(from = performance.now()) {
       nextPopAt = from + POP_DELAY_MIN_MS + Math.random() * (POP_DELAY_MAX_MS - POP_DELAY_MIN_MS);
@@ -333,15 +332,8 @@
     }
 
     function drawSourceImage(img) {
-      const mobile = IS_MOBILE();
-      const portraitScreen = window.innerHeight > window.innerWidth;
-      const landscapePhoto = img.width > img.height * 1.1;
-
-      if (mobile && portraitScreen && landscapePhoto) {
-        const sh = img.height, sw = img.width;
-        const cropH = sh * 0.72;
-        const sy = sh * 0.1;
-        sx.drawImage(img, 0, sy, sw, cropH, 0, 0, W, H);
+      if (cropRect) {
+        sx.drawImage(img, cropRect.x, cropRect.y, cropRect.w, cropRect.h, 0, 0, W, H);
       } else {
         sx.drawImage(img, 0, 0, W, H);
       }
@@ -349,8 +341,30 @@
 
     function applyCanvasCssSize() {
       if (W <= 0 || H <= 0) return;
-      cv.style.width = W + 'px';
-      cv.style.height = H + 'px';
+      const { availW, availH } = contentBox();
+      displayScale = Math.min(availW / W, availH / H, 1);
+      const cssW = Math.max(1, Math.round(W * displayScale));
+      const cssH = Math.max(1, Math.round(H * displayScale));
+      cv.style.width = cssW + 'px';
+      cv.style.height = cssH + 'px';
+    }
+
+    function layoutMetrics(img, availW, availH) {
+      const portraitScreen = window.innerHeight > window.innerWidth;
+      const useCrop = IS_MOBILE() && portraitScreen && img.width > img.height * 1.1;
+      const srcW = img.width;
+      const srcH = useCrop ? img.height * 0.72 : img.height;
+      const srcY = useCrop ? img.height * 0.1 : 0;
+
+      let scale = Math.min(availW / srcW, availH / srcH, IS_MOBILE() ? 2.2 : 2);
+      let w = Math.max(1, Math.round(srcW * scale));
+      let h = Math.max(1, Math.round(srcH * scale));
+      const fix = Math.min(availW / w, availH / h, 1);
+      w = Math.max(1, Math.floor(w * fix));
+      h = Math.max(1, Math.floor(h * fix));
+
+      cropRect = useCrop ? { x: 0, y: srcY, w: srcW, h: srcH } : null;
+      return { w, h };
     }
 
     function pointerFromClient(clientX, clientY) {
@@ -370,28 +384,19 @@
     function layout(img) {
       portraitImg = img;
       const { availW, availH } = contentBox();
+      const capH = IS_MOBILE() ? availH : Math.min(availH, 920);
       const capW = IS_MOBILE() ? availW : Math.min(availW, 1280);
-      const aspect = img.width / img.height;
-      const screenAspect = availW / availH;
-      let scale = Math.min(capW / img.width, availH / img.height, 2);
-      if (IS_MOBILE() && window.innerHeight > window.innerWidth && aspect > 1.1) {
-        scale = Math.min(availW / img.width, availH / (img.height * 0.72), 2.2);
-      }
-      W = Math.max(260, Math.round(img.width * scale));
-      H = Math.max(200, Math.round(img.height * scale));
-      if (W > availW || H > availH) {
-        const fix = Math.min(availW / W, availH / H, 1);
-        W = Math.max(1, Math.floor(W * fix));
-        H = Math.max(1, Math.floor(H * fix));
-      }
+      const sized = layoutMetrics(img, capW, capH);
+      W = sized.w;
+      H = sized.h;
 
       cv.width = W;
       cv.height = H;
       src.width = W;
       src.height = H;
       updateTypo();
-      applyCanvasCssSize();
       drawSourceImage(img);
+      applyCanvasCssSize();
       pixels = sx.getImageData(0, 0, W, H).data;
       ctx.font = `600 ${fontPx}px serif`;
       ctx.textBaseline = 'middle';
